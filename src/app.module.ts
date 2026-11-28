@@ -13,6 +13,8 @@ import { TimeTrackModule } from './time-track/time-track.module';
 import { WealthModule } from './wealth/wealth.module';
 import { AnimalsModule } from './animals/animals.module';
 import { ProductionModule } from './production/production.module';
+import { FarmHealthModule } from './farm-health/farm-health.module';
+import { FarmInventoryModule } from './farm-inventory/farm-inventory.module';
 import { PrayerModule } from './prayer/prayer.module';
 import { AssistantModule } from './assistant/assistant.module';
 
@@ -52,6 +54,8 @@ import { AssistantModule } from './assistant/assistant.module';
     WealthModule,
     AnimalsModule,
     ProductionModule,
+    FarmHealthModule,
+    FarmInventoryModule,
     TimeTrackModule,
     HabitsModule,
     HealthModule,
