@@ -114,7 +114,7 @@ export const APP_MODULES: AppSurface[] = [
       'Budget limit fields: category, amount, period (month or year).',
       'Personal expense categories include Food & Dining, Transportation, Housing, Shopping, Entertainment, Subscription, Medical, Gaming, Grocery, Construction, Waste Spending, Other.',
       'Transactions tab has text and category filters, List and Table views, and an Export button that downloads the currently filtered rows as PDF.',
-      'Loans tab (web): Take Loan fields are lender, amount, date, and optional note. Pay Loan is on an open loan and needs amount and date.',
+      'Loans tab (web) is labeled Loans, or Loans(n) for the count of open loans. Take Loan fields are lender, amount, date, and optional note. Pay Loan is on an open loan and needs amount and date.',
     ],
   },
   {
