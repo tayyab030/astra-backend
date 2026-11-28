@@ -9,6 +9,8 @@ export const protectedRoutePrefixes = [
   'wealth',
   'animals',
   'production',
+  'farm-health',
+  'farm-inventory',
   'time-track',
   'habits',
   'health',
