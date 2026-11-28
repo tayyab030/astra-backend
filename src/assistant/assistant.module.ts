@@ -9,6 +9,8 @@ import { HabitsModule } from '../habits/habits.module';
 import { HealthModule } from '../health/health.module';
 import { NotesModule } from '../notes/notes.module';
 import { TimeTrackModule } from '../time-track/time-track.module';
+import { AnimalsModule } from '../animals/animals.module';
+import { ProductionModule } from '../production/production.module';
 import { AssistantController } from './assistant.controller';
 import { AssistantService } from './assistant.service';
 import { AssistantContextService } from './context/assistant-context.service';
@@ -33,6 +35,8 @@ import { InsightsService } from './insights.service';
     HealthModule,
     NotesModule,
     TimeTrackModule,
+    AnimalsModule,
+    ProductionModule,
   ],
   controllers: [AssistantController],
   providers: [

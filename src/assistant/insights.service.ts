@@ -25,6 +25,8 @@ import {
   type InsightKind,
 } from './constants/insights-prompts';
 import { GroqChatService } from './groq/groq-chat.service';
+import { AssistantContextService } from './context/assistant-context.service';
+import { compactFarmOperations } from './context/farm-operations-context.builder';
 
 export type InsightItemType = 'success' | 'warning' | 'tip' | 'prediction';
 
@@ -88,6 +90,17 @@ const EVIDENCE_KEY_FRAGMENTS = [
   'monthlyexpenses',
   'transactioncount',
   'transactions',
+  'animalcount',
+  'animals',
+  'groupcount',
+  'groups',
+  'herdheadcount',
+  'herdvalue',
+  'productioncount',
+  'production',
+  'networth',
+  'periodincome',
+  'periodexpenses',
   'spending',
   'netsavings',
   'wastespending',
@@ -172,6 +185,7 @@ export class InsightsService {
   constructor(
     private readonly authService: AuthService,
     private readonly groqChat: GroqChatService,
+    private readonly assistantContext: AssistantContextService,
   ) {}
 
   async generateInsights(
@@ -213,6 +227,8 @@ export class InsightsService {
       : DEFAULT_AI_DATA_SCOPE;
 
     const safeContext = this.sanitizeContext(context, dataScope);
+    const farmOperations =
+      await this.assistantContext.buildFarmOperationsSnapshot(userId);
     const currency =
       (typeof user.currency === 'string' && user.currency.trim()
         ? user.currency.trim().toUpperCase()
@@ -223,7 +239,21 @@ export class InsightsService {
       safeContext.currency_instructions = `User currency is ${currency}. Write all money in ${currency}. Never use $ or USD unless currency is USD.`;
     }
 
-    const emptyAccount = this.looksLikeEmptyAccount(safeContext);
+    const farmPromptContext: Record<string, unknown> = {
+      currency: safeContext.currency,
+      currency_code: safeContext.currency_code,
+      currency_instructions: safeContext.currency_instructions,
+      ...farmOperations,
+    };
+    const emptyAccount = this.looksLikeEmptyAccount(
+      kind === 'farm' ? farmPromptContext : safeContext,
+    );
+    farmPromptContext.unlocked_horizons = periodMeta.unlocked_horizons;
+    if (emptyAccount && kind === 'farm') {
+      farmPromptContext.account_stage = 'new_or_empty';
+      farmPromptContext.insight_tone =
+        'No farm records yet. Welcome them and suggest logging one animal, one production entry, or one farm expense.';
+    }
     if (emptyAccount) {
       safeContext.account_stage = 'new_or_empty';
       safeContext.insight_tone =
@@ -231,7 +261,11 @@ export class InsightsService {
     }
     safeContext.unlocked_horizons = periodMeta.unlocked_horizons;
 
-    const contextFingerprint = this.contextFingerprint(safeContext);
+    const contextFingerprint = this.contextFingerprint(
+      kind === 'farm'
+        ? farmPromptContext
+        : { ...safeContext, farm_operations: compactFarmOperations(farmOperations) },
+    );
     const cacheKey = `${userId}:${kind}:${periodMeta.period_key}:${aiSettingsFingerprint(user)}:${contextFingerprint}`;
     const cached = this.cache.get(cacheKey);
     const untilMs = Date.parse(periodMeta.cache_until);
@@ -251,11 +285,12 @@ export class InsightsService {
     }
 
     const system = insightSystemPrompt(kind, periodMeta, { emptyAccount });
-    const userPrompt = insightUserPrompt(
-      kind,
-      JSON.stringify(safeContext).slice(0, 6000),
-      periodMeta,
-    );
+    const farmSummary = JSON.stringify(compactFarmOperations(farmOperations));
+    const contextJson =
+      kind === 'farm'
+        ? JSON.stringify(farmPromptContext).slice(0, 9000)
+        : `${farmSummary.slice(0, 1800)}\n${JSON.stringify(safeContext).slice(0, 5200)}`;
+    const userPrompt = insightUserPrompt(kind, contextJson, periodMeta);
 
     try {
       const raw = await this.groqChat.completePrompt({
@@ -264,7 +299,11 @@ export class InsightsService {
         user: userPrompt,
         temperature: 0.6,
         maxTokens:
-          kind === 'analytics' || kind === 'dashboard' ? 1100 : 700,
+          kind === 'analytics' || kind === 'dashboard'
+            ? 1100
+            : kind === 'farm'
+              ? 900
+              : 700,
       });
       const parsed = this.parseAndNormalize(
         kind,

@@ -9,6 +9,8 @@ import { HabitsService } from '../../habits/habits.service';
 import { HealthService } from '../../health/health.service';
 import { NotesService } from '../../notes/notes.service';
 import { TimeTrackService } from '../../time-track/time-track.service';
+import { AnimalsService } from '../../animals/animals.service';
+import { ProductionService } from '../../production/production.service';
 import {
   buildStrictAiRulesBlock,
 } from './ai-settings-context.builder';
@@ -30,6 +32,11 @@ import {
   buildTimeTrackContextBlock,
 } from './life-os-context.builder';
 import { fetchUsdExchangeRates } from '../constants/currency';
+import {
+  buildFarmOperationsBlock,
+  toFarmOperationsSnapshot,
+  type FarmOperationsSnapshot,
+} from './farm-operations-context.builder';
 
 /**
  * Assembles live Groq context for the authenticated user only.
@@ -50,7 +57,40 @@ export class AssistantContextService {
     private readonly healthService: HealthService,
     private readonly notesService: NotesService,
     private readonly timeTrackService: TimeTrackService,
+    private readonly animalsService: AnimalsService,
+    private readonly productionService: ProductionService,
   ) {}
+
+  /** All farm rows for this user: animals, groups, production, farm wealth. */
+  async buildFarmOperationsSnapshot(userId: string): Promise<FarmOperationsSnapshot> {
+    const now = new Date();
+    const [animals, groups, production, farmWealth] = await Promise.all([
+      this.safeLoad('farm-animals', userId, () =>
+        this.animalsService.listAnimals(userId),
+      ),
+      this.safeLoad('farm-groups', userId, () =>
+        this.animalsService.listGroups(userId),
+      ),
+      this.safeLoad('farm-production', userId, () =>
+        this.productionService.list(userId),
+      ),
+      this.safeLoad('farm-wealth-snapshot', userId, () =>
+        this.wealthService.getDashboard(userId, {
+          mode: 'year',
+          start_year: now.getFullYear() - 4,
+          end_year: now.getFullYear(),
+          scope: 'farm',
+        }),
+      ),
+    ]);
+
+    return toFarmOperationsSnapshot({
+      animals: animals ?? [],
+      groups: groups ?? [],
+      production: production ?? [],
+      wealth: farmWealth,
+    });
+  }
 
   async buildLiveContext(userId: string): Promise<string | null> {
     try {
@@ -176,7 +216,7 @@ export class AssistantContextService {
             );
           }
           if (farmWealthResult) {
-            // FarmPilot amounts are as-entered (no FX).
+            // FarmPilot amounts are as-entered (no FX). Current month.
             parts.push(
               buildWealthContextBlock(farmWealthResult, currency, rates, {
                 scope: 'farm',
@@ -191,6 +231,14 @@ export class AssistantContextService {
             }`,
           );
         }
+      }
+
+      const farmOps = await this.safeLoad('farm-operations', userId, () =>
+        this.buildFarmOperationsSnapshot(userId),
+      );
+      if (farmOps) {
+        const currency = (user.currency || 'USD').trim().toUpperCase() || 'USD';
+        parts.push(buildFarmOperationsBlock(farmOps, currency));
       }
 
       if (prayerResult) {
