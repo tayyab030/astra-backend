@@ -111,7 +111,7 @@ export const APP_MODULES: AppSurface[] = [
     notes: [
       'Transaction fields: description, amount, category, date.',
       'Budget limit fields: category, amount, period (month or year).',
-      'Personal expense categories include Food & Dining, Transportation, Housing, Shopping, Entertainment, Subscription, Medical, Gaming, Grocery, Waste Spending, Other.',
+      'Personal expense categories include Food & Dining, Transportation, Housing, Shopping, Entertainment, Subscription, Medical, Gaming, Grocery, Construction, Waste Spending, Other.',
       'Transactions tab has text and category filters, List and Table views, and an Export button that downloads the currently filtered rows as PDF.',
     ],
   },
