@@ -12,6 +12,7 @@ export const INSIGHT_KINDS = [
   'wealth',
   'health',
   'prayer',
+  'farm',
 ] as const;
 
 export type InsightKind = (typeof INSIGHT_KINDS)[number];
@@ -102,6 +103,18 @@ export function insightSystemPrompt(
       return `${base} Schema: {"items":[{"message":"string","title":"string","horizon":"today|last_week|last_month"}]}. ${itemCountGuidance(periodMeta, 4)} ${horizon} Cover on-time vs qaza patterns when data exists, consistency or streaks, specific salah gaps, and at least one cross-domain note using the full Life OS context when those fields are present.`;
     case 'life_score':
       return `${base} Schema: {"text":"string","forecast":{"score":number,"label":"string"},"horizon":"today|last_week|last_month"}. text is one short AI insight about the life score. Include horizon for the text focus using only unlocked horizons. forecast.score is 0–100 projected score; forecast.label is a short timeline phrase like "At current pace, ~2 months".`;
+    case 'farm':
+      return [
+        "You are Astra writing FarmPilot insights from this user's farm records only.",
+        'Use animals, groups, production, farm expenses, and farm sales in the context. Ignore personal life-OS topics.',
+        'Amounts are as entered in the user currency. Do not invent counts or money.',
+        NO_BLAME,
+        JSON_ONLY,
+        'Schema: {"items":[{"message":"string","type":"success|warning|tip|prediction","title":"string","horizon":"today|last_week|last_month"}]}.',
+        'Return exactly 6 items when more than one horizon is unlocked, otherwise 4 items all on today. Talk only about this farm: animals, groups, production, expenses, and sales.',
+        horizon,
+        'Cover livestock value, headcount or losses, production, and farm profit or costs when those fields exist.',
+      ].join(' ');
     case 'analytics':
       return `${base} Schema: {"daily":"string","monthly":"string","cross_domain":[{"title":"string","insight":"string","horizon":"today|last_week|last_month"}],"story":"string","predictions":["string"],"coach":[{"label":"string","text":"string","horizon":"today|last_week|last_month"}],"goal_prediction":"string"}. cross_domain: exactly 4 items with unlocked horizons only. predictions: exactly 3. coach: exactly 3 with unlocked horizons. Omit monthly if last_month is not unlocked. Mix only unlocked horizons.`;
     default:
@@ -121,6 +134,8 @@ export function insightUserPrompt(
     `User context JSON:\n${contextJson}`,
     'If context.currency / currency_code is set, every money mention MUST use that currency.',
     'Prefer context.*.formatted money strings when present.',
-    `Ideal sleep fallback (if not in JSON): bedtime ${DEFAULT_IDEAL_SLEEP.bedtime}, wake ${DEFAULT_IDEAL_SLEEP.wake}.`,
+    kind === 'farm'
+      ? 'This payload is farm records only. A leading JSON object on non-farm requests is the farm summary; ignore that instruction here.'
+      : `The first JSON object is this user's farm operations (animals, groups, production, farm money). The second is Life OS. Keep them separate. Ideal sleep fallback (if not in JSON): bedtime ${DEFAULT_IDEAL_SLEEP.bedtime}, wake ${DEFAULT_IDEAL_SLEEP.wake}.`,
   ].join('\n');
 }
