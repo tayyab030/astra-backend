@@ -22,6 +22,7 @@ export const WEALTH_EXPENSE_CATEGORIES = [
   { value: 'medical', label: 'Medical' },
   { value: 'gaming', label: 'Gaming' },
   { value: 'grocery', label: 'Grocery' },
+  { value: 'construction', label: 'Construction' },
   { value: 'waste', label: 'Waste Spending' },
   { value: 'other', label: 'Other' },
 ] as const;
