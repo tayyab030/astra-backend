@@ -12,6 +12,8 @@ import {
 import type { AuthenticatedRequest } from '../auth/types/authenticated-request';
 import { CreateCategoryBudgetDto } from './dto/create-category-budget.dto';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
+import { PayLoanDto } from './dto/pay-loan.dto';
+import { TakeLoanDto } from './dto/take-loan.dto';
 import { UpdateCategoryBudgetDto } from './dto/update-category-budget.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { WealthFilterDto } from './dto/wealth-filter.dto';
@@ -52,6 +54,25 @@ export class WealthController {
     @Param('id') id: string,
   ) {
     return this.wealthService.deleteTransaction(req.user!.sub, id);
+  }
+
+  @Get(['loans', 'loans/'])
+  listLoans(@Req() req: AuthenticatedRequest) {
+    return this.wealthService.listLoans(req.user!.sub);
+  }
+
+  @Post(['loans', 'loans/'])
+  takeLoan(@Req() req: AuthenticatedRequest, @Body() dto: TakeLoanDto) {
+    return this.wealthService.takeLoan(req.user!.sub, dto);
+  }
+
+  @Post(['loans/:id/pay', 'loans/:id/pay/'])
+  payLoan(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() dto: PayLoanDto,
+  ) {
+    return this.wealthService.payLoan(req.user!.sub, id, dto);
   }
 
   @Post(['budgets', 'budgets/'])
