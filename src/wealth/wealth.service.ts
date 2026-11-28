@@ -20,10 +20,14 @@ import {
 } from './constants/wealth-scope';
 import { CreateCategoryBudgetDto } from './dto/create-category-budget.dto';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
+import { PayLoanDto } from './dto/pay-loan.dto';
+import { TakeLoanDto } from './dto/take-loan.dto';
 import { UpdateCategoryBudgetDto } from './dto/update-category-budget.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { WealthFilterDto } from './dto/wealth-filter.dto';
 import { WealthCategoryBudget } from './entities/wealth-category-budget.entity';
+import { WealthLoanPayment } from './entities/wealth-loan-payment.entity';
+import { WealthLoan } from './entities/wealth-loan.entity';
 import { WealthTransaction } from './entities/wealth-transaction.entity';
 
 type ResolvedFilter =
@@ -39,6 +43,10 @@ export class WealthService {
     private readonly transactionRepository: Repository<WealthTransaction>,
     @InjectRepository(WealthCategoryBudget)
     private readonly budgetRepository: Repository<WealthCategoryBudget>,
+    @InjectRepository(WealthLoan)
+    private readonly loanRepository: Repository<WealthLoan>,
+    @InjectRepository(WealthLoanPayment)
+    private readonly loanPaymentRepository: Repository<WealthLoanPayment>,
   ) {}
 
   async getDashboard(userId: string, filterDto: WealthFilterDto) {
@@ -563,6 +571,128 @@ export class WealthService {
       label: category.label,
       total: totals.get(category.value) ?? 0,
     }));
+  }
+
+  async listLoans(userId: string) {
+    const loans = await this.loanRepository.find({
+      where: { user_id: userId },
+      order: { taken_date: 'DESC', created_at: 'DESC' },
+    });
+    const payments = loans.length
+      ? await this.loanPaymentRepository.find({
+          where: { user_id: userId },
+          order: { paid_date: 'DESC', created_at: 'DESC' },
+        })
+      : [];
+    const paymentsByLoan = new Map<string, WealthLoanPayment[]>();
+    for (const payment of payments) {
+      const list = paymentsByLoan.get(payment.loan_id) ?? [];
+      list.push(payment);
+      paymentsByLoan.set(payment.loan_id, list);
+    }
+
+    const serialized = loans.map((loan) =>
+      this.serializeLoan(loan, paymentsByLoan.get(loan.id) ?? []),
+    );
+    const outstanding = serialized
+      .filter((loan) => loan.status === 'open')
+      .reduce((sum, loan) => sum + loan.remaining_amount, 0);
+    const totalTaken = serialized.reduce(
+      (sum, loan) => sum + loan.principal_amount,
+      0,
+    );
+    const totalPaid = serialized.reduce((sum, loan) => sum + loan.paid_amount, 0);
+
+    return {
+      loans: serialized,
+      summary: {
+        outstanding: Number(outstanding.toFixed(2)),
+        total_taken: Number(totalTaken.toFixed(2)),
+        total_paid: Number(totalPaid.toFixed(2)),
+        open_count: serialized.filter((loan) => loan.status === 'open').length,
+      },
+    };
+  }
+
+  async takeLoan(userId: string, dto: TakeLoanDto) {
+    const amount = Number(dto.amount.toFixed(2));
+    const loan = this.loanRepository.create({
+      user_id: userId,
+      lender: dto.lender.trim(),
+      note: dto.note?.trim() ?? '',
+      principal_amount: amount.toFixed(2),
+      remaining_amount: amount.toFixed(2),
+      taken_date: dto.date,
+      status: 'open',
+    });
+    const saved = await this.loanRepository.save(loan);
+    return this.serializeLoan(saved, []);
+  }
+
+  async payLoan(userId: string, loanId: string, dto: PayLoanDto) {
+    return this.loanRepository.manager.transaction(async (manager) => {
+      const loan = await manager.findOne(WealthLoan, {
+        where: { id: loanId, user_id: userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!loan) {
+        throw new NotFoundException({ detail: 'Loan not found.' });
+      }
+      if (loan.status === 'paid') {
+        throw new BadRequestException({
+          amount: ['This loan is already paid.'],
+        });
+      }
+
+      const remaining = Number(loan.remaining_amount);
+      const paymentAmount = Number(dto.amount.toFixed(2));
+      if (paymentAmount > remaining + 0.001) {
+        throw new BadRequestException({
+          amount: [`Payment cannot exceed the remaining ${remaining.toFixed(2)}.`],
+        });
+      }
+
+      const nextRemaining = Number((remaining - paymentAmount).toFixed(2));
+      loan.remaining_amount = Math.max(nextRemaining, 0).toFixed(2);
+      loan.status = Number(loan.remaining_amount) <= 0 ? 'paid' : 'open';
+      await manager.save(loan);
+
+      const payment = manager.create(WealthLoanPayment, {
+        loan_id: loan.id,
+        user_id: userId,
+        amount: paymentAmount.toFixed(2),
+        paid_date: dto.date,
+        note: dto.note?.trim() ?? '',
+      });
+      await manager.save(payment);
+
+      const payments = await manager.find(WealthLoanPayment, {
+        where: { loan_id: loan.id, user_id: userId },
+        order: { paid_date: 'DESC', created_at: 'DESC' },
+      });
+      return this.serializeLoan(loan, payments);
+    });
+  }
+
+  private serializeLoan(loan: WealthLoan, payments: WealthLoanPayment[]) {
+    const principal = Number(loan.principal_amount);
+    const remaining = Number(loan.remaining_amount);
+    return {
+      id: loan.id,
+      lender: loan.lender,
+      note: loan.note,
+      principal_amount: principal,
+      remaining_amount: remaining,
+      paid_amount: Number((principal - remaining).toFixed(2)),
+      taken_date: loan.taken_date,
+      status: loan.status,
+      payments: payments.map((payment) => ({
+        id: payment.id,
+        amount: Number(payment.amount),
+        date: payment.paid_date,
+        note: payment.note,
+      })),
+    };
   }
 
   private async findOwnedTransaction(userId: string, transactionId: string) {
