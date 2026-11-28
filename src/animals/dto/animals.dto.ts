@@ -216,7 +216,7 @@ export class UpdateAnimalGroupDto {
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @Min(1)
+  @Min(0)
   count?: number;
 
   @IsOptional()

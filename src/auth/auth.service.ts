@@ -323,10 +323,10 @@ export class AuthService {
     });
     await this.sessionRepository.save(session);
 
-    // Website: one active browser login at a time — revoke older web sessions
-    // so their refresh tokens stop working (forces logout on other tabs/browsers).
+    // One active browser login per site. Astra and FarmPilot can both stay
+    // signed in; a new login only replaces the other session for that same site.
     if (clientType === 'web') {
-      await this.revokeOtherSessionsOfType(user.id, 'web', session.id);
+      await this.revokeOtherWebSessionsForSameSite(user.id, session);
     }
 
     return {
@@ -335,26 +335,29 @@ export class AuthService {
     };
   }
 
+  /** FarmPilot website sessions are labeled with FarmPilot; everything else is Astra. */
+  private webSiteKey(session: { device_label?: string | null }) {
+    return /farmpilot/i.test(session.device_label ?? '') ? 'farm' : 'astra';
+  }
+
   /**
-   * Keep a single active session per client type (used for Website).
-   * Revokes every other non-expired session of that type for the user.
+   * One active website session per site (Astra or FarmPilot).
+   * Does not revoke the other site, mobile, or desktop sessions.
    */
-  private async revokeOtherSessionsOfType(
+  private async revokeOtherWebSessionsForSameSite(
     userId: string,
-    clientType: AuthClientType,
-    keepSessionId: string,
+    keep: AuthSession,
   ) {
     const now = new Date();
+    const site = this.webSiteKey(keep);
     const others = await this.sessionRepository.find({
-      where: {
-        user_id: userId,
-        client_type: clientType,
-      },
+      where: { user_id: userId, client_type: 'web' },
     });
 
     let changed = 0;
     for (const session of others) {
-      if (session.id === keepSessionId) continue;
+      if (session.id === keep.id) continue;
+      if (this.webSiteKey(session) !== site) continue;
       if (session.revoked_at) continue;
       if (session.expires_at.getTime() <= now.getTime()) continue;
       session.revoked_at = now;
@@ -368,8 +371,8 @@ export class AuthService {
   }
 
   /**
-   * If multiple Website sessions are still active (legacy), keep the newest
-   * by last_seen_at and revoke the rest so only one shows / stays signed in.
+   * If a site has more than one active website session, keep the newest
+   * for that site. Astra and FarmPilot are limited separately.
    */
   private async enforceSingleWebSession(userId: string) {
     const now = new Date();
@@ -381,9 +384,15 @@ export class AuthService {
     const active = webSessions.filter(
       (s) => !s.revoked_at && s.expires_at.getTime() > now.getTime(),
     );
-    if (active.length <= 1) return;
 
-    const [, ...stale] = active;
+    const stale: AuthSession[] = [];
+    for (const site of ['astra', 'farm'] as const) {
+      const group = active.filter((session) => this.webSiteKey(session) === site);
+      stale.push(...group.slice(1));
+    }
+
+    if (stale.length === 0) return;
+
     for (const session of stale) {
       session.revoked_at = now;
     }
